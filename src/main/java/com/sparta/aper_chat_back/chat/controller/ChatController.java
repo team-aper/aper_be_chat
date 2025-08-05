@@ -21,9 +21,8 @@ public class ChatController implements ChatControllerDocs {
     }
 
     @Override
-    @GetMapping("/history")
+    @GetMapping("/history") // 이전에 대화 나눴던 채팅 내역 가지고 오는 API
     public Flux<ChatMessage> getChatHistory(@RequestParam Long chatRoomId) {
         return chatService.getChatHistory(chatRoomId);
     }
-
 }
