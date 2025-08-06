@@ -6,6 +6,7 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.sparta.aper_chat_back.chat.controller.StompRabbitController;
 import org.springframework.amqp.core.*;
 import org.springframework.amqp.rabbit.annotation.EnableRabbit;
+import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.rabbit.listener.adapter.MessageListenerAdapter;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.beans.factory.annotation.Value;
@@ -13,7 +14,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
-@EnableRabbit // rabbitmq enable 설정- TODO: implements해서 override 해서 사용하는 방식은 없는 것인가
+@EnableRabbit // rabbitmq enable 설정- TODO: implements해서 override 해서 사용하는 방식은 없는 것인가 - x
+// 해당 어노테이션 사용하면 Spring Framework에서 RabbitMQ 메시징 기능을 활성 화 및 설정 가능
 public class RabbitConfig {
 
     @Value("${local.rabbitmq.username}")
@@ -21,23 +23,28 @@ public class RabbitConfig {
 
     @Value("${local.rabbitmq.password}")
     private String rabbitMqPassword;
-    private static final String CHAT_QUEUE_NAME = "chat.queue";
-    private static final String CHAT_EXCHANGE_NAME = "chat.exchange";
-    private static final String ROUTING_KEY = "room.*";
-
-    @Bean // queue 생성
-    public Queue queue() {
-        return new Queue(CHAT_QUEUE_NAME, true);
-    }
-
+    
+    public static final String CHAT_EXCHANGE_NAME = "chat.exchange";
+    
     @Bean // exchange 생성
     public TopicExchange exchange() {
         return new TopicExchange(CHAT_EXCHANGE_NAME); // topic exchange 선택
     }
-
-    @Bean // queue와 exchange를 연결하는 binding 생성
-    public Binding binding(Queue queue, TopicExchange exchange) {
-        return BindingBuilder.bind(queue).to(exchange).with(ROUTING_KEY);
+    
+    // RabbitAdming은 Spring에서 제공하는 RabbitMQ 관리 도구. 자동으로 큐, 익스체인지, 바인딩 등을 애플리케이션 시작 시점에 등록.
+    @Bean // RabbitAdmin을 통해 동적으로 큐와 바인딩 생성
+    public RabbitAdmin rabbitAdmin() {
+        return new RabbitAdmin(connectionFactory()); // ConnectionFactory를 통해 TCP 연결을 생성하고, RabbitAdmin은 이를 통해 큐, 익스체인지, 바인딩 등을 관리
+    }
+    
+    @Bean
+    public org.springframework.amqp.rabbit.connection.ConnectionFactory connectionFactory() {
+        org.springframework.amqp.rabbit.connection.CachingConnectionFactory factory = 
+            new org.springframework.amqp.rabbit.connection.CachingConnectionFactory();
+        factory.setHost("localhost"); // TODO : RabbitMQ 서버 주소
+        factory.setUsername(rabbitMqUsername);
+        factory.setPassword(rabbitMqPassword);
+        return factory;
     }
 
 //    @Bean

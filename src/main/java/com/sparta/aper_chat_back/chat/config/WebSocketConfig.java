@@ -59,6 +59,14 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 .setUserDestinationBroadcast("/topic/unresolved") // 유저를 해당 서버에서 찾을 수 없을 때, 해당 유저가 연결되어 있는 서버가 있는 지 찾아보는
                 .setUserRegistryBroadcast("/topic/registry"); // 해당 유저가 어떤 서버에 연결되어 있는 지를 주기적으로 알려주는 브로드캐스트
     }
+    /*
+        이 중에서 registry.enableStompBrokerRelay에서 선택한 destinationPrefixes에 대해서 알아보자
+        - /topic : 여러 사용자가 같은 주제(topic)을 구독하고 있는 경우, 모두에게 동일한 메시지 전송 / 용도 : 단체 채팅방     => 일반적인 채팅방에 사용
+        - /queue : point-to-point 1:1 전송 메시지 , 메시지를 큐에 넣으면, 단 하나의 구독자가 그 메시지를 소비 / 용도 : 개인 알림, 1:1 쪽지, 서버 -> 클라이언트 단일 응답    => 알림 용도로 사용?
+        - /user : 특정 사용자에게 직접 전송하는 특별한 경로 ex) /user/{username}/queue/... SimpMessagingTemplate.convertAndSendToUser() 사용 시, 이 경로로 전송됨.
+
+     */
+
 
 //    @Override
 //    public boolean configureMessageConverters(List<MessageConverter> messageConverters) {

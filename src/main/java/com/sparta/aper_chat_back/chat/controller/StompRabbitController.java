@@ -2,13 +2,15 @@ package com.sparta.aper_chat_back.chat.controller;
 
 import com.sparta.aper_chat_back.chat.dto.MessageDto;
 import com.sparta.aper_chat_back.chat.service.ChatService;
-import com.sparta.aper_chat_back.chat.service.MainChatService;
-import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import com.sparta.aper_chat_back.chat.service.ChatRoomQueueService;
+import com.sparta.aper_chat_back.chat.service.DynamicRabbitListenerService;
+
+
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.cglib.core.Local;
+
 import org.springframework.messaging.handler.annotation.DestinationVariable;
 import org.springframework.messaging.handler.annotation.MessageMapping;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
+
 import org.springframework.stereotype.Controller;
 
 import java.time.LocalDateTime;
@@ -17,21 +19,31 @@ import java.time.LocalDateTime;
 public class StompRabbitController {
 
     private final RabbitTemplate template;
-    private final SimpMessagingTemplate simpMessagingTemplate;
 
-    private final static String CHAT_EXCHANGE_NAME = "chat.exchange"; // will be used when the other not joined
-    private final static String CHAT_QUEUE_NAME = "chat.queue";
     private final ChatService chatService;
+    private final ChatRoomQueueService chatRoomQueueService;
+    private final DynamicRabbitListenerService dynamicRabbitListenerService;
 
+    private final static String CHAT_EXCHANGE_NAME = "chat.exchange";
 
-    public StompRabbitController(RabbitTemplate template, SimpMessagingTemplate simpMessagingTemplate, ChatService chatService) {
+    public StompRabbitController(RabbitTemplate template, 
+                                ChatService chatService,
+                                ChatRoomQueueService chatRoomQueueService,
+                                DynamicRabbitListenerService dynamicRabbitListenerService) {
         this.template = template;
-        this.simpMessagingTemplate = simpMessagingTemplate;
         this.chatService = chatService;
+        this.chatRoomQueueService = chatRoomQueueService;
+        this.dynamicRabbitListenerService = dynamicRabbitListenerService;
     }
 
     @MessageMapping("chat.enter.{chatRoomId}")
     public void enter(MessageDto chat, @DestinationVariable Long chatRoomId) {
+        String chatRoomIdStr = String.valueOf(chatRoomId);
+        
+        // 채팅방별 큐 생성 및 리스너 등록
+        String queueName = chatRoomQueueService.createChatRoomQueue(chatRoomIdStr);
+        dynamicRabbitListenerService.createChatRoomListener(chatRoomIdStr, queueName);
+        
         String sysMsg = "입장하셨습니다.";
         MessageDto updatedChat = new MessageDto(
                 chat.chatRoomId(),
@@ -40,13 +52,20 @@ public class StompRabbitController {
                 chat.sysNum(),
                 LocalDateTime.now()
         );
-        template.convertAndSend(CHAT_EXCHANGE_NAME, "room." + chatRoomId, updatedChat);
-        // routingKey를 보고 어떤 큐에 메시지를 넣을 것인가 결정. 현재는 BindingBuilder.bind(queue).to(exchange).with("room.*"); 로 설정되어 있어서
-        // room.*에 해당하는 메시지는 chat.queue에 저장.
+        
+        // 채팅방별 라우팅 키로 메시지 전송
+        String routingKey = chatRoomQueueService.getRoutingKey(chatRoomIdStr);
+        template.convertAndSend(CHAT_EXCHANGE_NAME, routingKey, updatedChat);
     }
 
     @MessageMapping("chat.message.{chatRoomId}")
     public void send(MessageDto chat, @DestinationVariable Long chatRoomId) {
+        String chatRoomIdStr = String.valueOf(chatRoomId);
+        
+        // 채팅방별 큐가 존재하는지 확인하고 없으면 생성
+        String queueName = chatRoomQueueService.getQueueName(chatRoomIdStr);
+        dynamicRabbitListenerService.createChatRoomListener(chatRoomIdStr, queueName);
+        
         MessageDto updatedChat = new MessageDto(
                 chat.chatRoomId(),
                 chat.content(),
@@ -54,16 +73,16 @@ public class StompRabbitController {
                 chat.sysNum(),
                 LocalDateTime.now()
         );
+        
         chatService.saveMessage(updatedChat) // saveMessage의 반환 타입이 Mono, Flux 이므로,
                 .doOnSuccess(savedMessage -> {
-                    template.convertAndSend(CHAT_EXCHANGE_NAME, "room." + chatRoomId, updatedChat);
+                    // 채팅방별 라우팅 키로 메시지 전송
+                    String routingKey = chatRoomQueueService.getRoutingKey(chatRoomIdStr);
+                    template.convertAndSend(CHAT_EXCHANGE_NAME, routingKey, updatedChat);
                 })
                 .subscribe(); // Reactive 방식으로 메시지를 저장하고, 성공적으로 저장되면 RabbitMQ로 메시지를 전송합니다.
     }
 
-    @RabbitListener(queues = CHAT_QUEUE_NAME) // 이렇게 적어야지 convertAndSend 해서 exchange를 통해서 queue에 저장되었던 게 꺼내와 질 수 있는건가
-    public void receive(MessageDto msg) {
-        System.out.println("received : " + msg.content());
-        simpMessagingTemplate.convertAndSend("/topic/room." + msg.chatRoomId(), msg);
-    }
+    // 기존의 정적 RabbitListener는 제거하고, 동적 리스너를 사용합니다.
+    // DynamicRabbitListenerService에서 메시지를 처리합니다.
 }
