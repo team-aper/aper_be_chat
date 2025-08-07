@@ -8,3 +8,4 @@ spring:
       - classpath:/yml/application-dev.yml
   profiles:
     active: local
+    
